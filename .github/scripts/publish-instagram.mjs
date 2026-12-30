@@ -19,6 +19,7 @@ const WINDOW_MS = 6 * 60 * 60 * 1000;
 const REPO = process.env.GITHUB_REPOSITORY;
 const BRANCH = process.env.GITHUB_REF_NAME || "main";
 const ONLY_POST = String(process.env.POST_ID || "").trim();
+const CHECK_ONLY = String(process.env.CHECK_ONLY || "").toLowerCase() === "true" || process.env.CHECK_ONLY === "1";
 const META = String(process.env.META_ACCESS_TOKEN || "").trim();
 
 const log = (...args) => console.log(`[instagram-publisher]`, ...args);
@@ -178,6 +179,23 @@ async function main() {
   log("Run started:", { repo: REPO, branch: BRANCH, queuePosts: posts.length, only: ONLY_POST || null, now: new Date(now).toISOString() });
   if (ONLY_POST && !posts.some((p) => p.id === ONLY_POST)) {
     log("Requested post ID is not in the queue; nothing to do.");
+    return;
+  }
+
+  if (CHECK_ONLY) {
+    const token = await pageToken();
+    log("Meta system-user token accepted; a Page token was issued.");
+    const ig = await graph(`${queue.instagramUserId}?fields=id,username`, { token });
+    if (!ig.ok || !ig.data?.id) fail(`Instagram account check failed (${ig.status}): ${JSON.stringify(ig.data).slice(0, 400)}`);
+    log("Instagram account reachable:", { id: ig.data.id, username: ig.data.username });
+    for (const post of posts.filter((p) => p.status === "pending")) {
+      const imageUrl = `https://raw.githubusercontent.com/${REPO}/${BRANCH}/${post.imagePath}`;
+      const res = await fetch(imageUrl);
+      const type = res.headers.get("content-type") || "";
+      if (!res.ok || !type.startsWith("image/")) fail(`Image check failed for ${post.id}: HTTP ${res.status} ${type}`);
+      log("Public JPEG is reachable:", { post: post.id, url: imageUrl, type });
+    }
+    log("Check passed. Nothing was published and no queue changes were made.");
     return;
   }
 
