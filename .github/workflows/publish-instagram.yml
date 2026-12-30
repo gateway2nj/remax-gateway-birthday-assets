@@ -1,0 +1,50 @@
+name: Publish scheduled Instagram birthday posts
+
+on:
+  schedule:
+    # 12:00, 13:00 and 14:00 UTC. In winter 13:00 UTC is 8:00 AM ET; in summer
+    # 12:00 UTC is 8:00 AM ET. The publisher checks the due time itself.
+    - cron: "0 12,13,14 * * *"
+  workflow_dispatch:
+    inputs:
+      post_id:
+        description: "Optional post ID to process (for example 2027-01). Only due posts publish."
+        required: false
+        type: string
+      check:
+        description: "Check secrets and image availability without publishing."
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: instagram-birthday-publisher
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Publish due posts
+        env:
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          POST_ID: ${{ inputs.post_id }}
+          CHECK_ONLY: ${{ inputs.check }}
+        run: node .github/scripts/publish-instagram.mjs
